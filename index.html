@@ -1,0 +1,1216 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>協力ブロック建築</title>
+<!-- オンライン対戦用：PeerJS（P2P通信ライブラリ）をCDNから読み込み -->
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+  :root{
+    --bg:#f3f2ee; --ink:#222; --muted:#666; --panel:#fff; --line:#d8d6cf; --accent:#2f3a4a;
+  }
+  *{box-sizing:border-box}
+  [hidden]{display:none !important}
+  html,body{margin:0;padding:0}
+  body{
+    font-family:"Hiragino Kaku Gothic ProN","Yu Gothic","Meiryo",system-ui,sans-serif;
+    background:var(--bg); color:var(--ink); min-height:100vh;
+    -webkit-user-select:none; user-select:none; touch-action:manipulation;
+  }
+  h1,h2,h3{margin:0}
+  button{font-family:inherit; cursor:pointer}
+
+  /* ===== 画面共通 ===== */
+  .screen{min-height:100vh}
+  .center{display:flex; align-items:center; justify-content:center; padding:24px}
+  .card{
+    background:var(--panel); border:1px solid var(--line); border-radius:14px;
+    padding:28px 32px; max-width:560px; width:100%; box-shadow:0 4px 18px rgba(0,0,0,.06);
+  }
+  .card h1{font-size:26px; margin-bottom:6px}
+  .card .sub{color:var(--muted); margin:0 0 22px; font-size:14px; line-height:1.6}
+  .field-label{font-weight:700; font-size:14px; margin:18px 0 8px}
+  .field-label.sm{font-size:12.5px; margin:12px 0 6px}
+  .modes{display:flex; gap:10px}
+  .modes label{
+    flex:1; text-align:center; border:2px solid var(--line); border-radius:10px;
+    padding:10px 4px; cursor:pointer; font-weight:700; background:#fafafa;
+  }
+  .modes label small{display:block; font-weight:400; font-size:11.5px; opacity:.85; margin-top:2px}
+  .modes.sm label{padding:7px 0; font-size:13px}
+  .modes input{display:none}
+  .modes label:has(input:checked){border-color:var(--accent); background:var(--accent); color:#fff}
+  .roles{display:flex; gap:12px; margin-top:6px}
+  .role-btn{
+    flex:1; font-size:18px; font-weight:700; padding:18px 0; border-radius:12px;
+    border:2px solid var(--accent); background:#fff; color:var(--accent);
+  }
+  .role-btn:hover{background:var(--accent); color:#fff}
+  .online-grid{display:flex; gap:12px; margin-top:6px; flex-wrap:wrap}
+  .op{flex:1 1 220px; border:1px solid var(--line); border-radius:12px; padding:14px; background:#fcfcfb}
+  .op h3{font-size:16px}
+  .op p{margin:4px 0 0; font-size:12.5px; color:var(--muted); line-height:1.5}
+  .op .role-btn{width:100%; padding:13px 0; margin-top:12px; font-size:16px}
+  .code-input{
+    width:100%; margin-top:12px; padding:11px 10px; font-size:22px; letter-spacing:.25em; text-align:center;
+    border:2px solid var(--line); border-radius:10px; font-family:ui-monospace,Menlo,Consolas,monospace; text-transform:uppercase;
+    -webkit-user-select:text; user-select:text;
+  }
+  .code-input:focus{outline:none; border-color:var(--accent)}
+  .hint{font-size:12.5px; color:var(--muted); margin-top:18px; line-height:1.7}
+  .warn{color:#a33; font-size:13px; margin-top:12px; min-height:1.2em; line-height:1.6}
+  .ghost-btn{
+    margin-top:14px; padding:8px 16px; border:1px solid var(--line); background:#fff;
+    border-radius:8px; color:var(--muted);
+  }
+  .ghost-btn.main{border-color:var(--accent); color:var(--accent); font-weight:700}
+  .dots::after{content:"…"; animation:dots 1.2s infinite steps(4,end)}
+  @keyframes dots{0%{content:""}25%{content:"."}50%{content:".."}75%{content:"..."}}
+  .code{
+    font-size:44px; font-weight:800; letter-spacing:.2em; font-family:ui-monospace,Menlo,Consolas,monospace;
+    background:#f3f2ee; border:2px dashed #b9b6ab; border-radius:12px; padding:10px 0 10px .2em; margin-top:4px;
+    -webkit-user-select:text; user-select:text;
+  }
+
+  /* ===== ゲーム画面 ===== */
+  #screen-game{padding:12px 16px 24px}
+  .topbar{
+    display:flex; align-items:center; justify-content:space-between; gap:12px;
+    max-width:980px; margin:0 auto 12px;
+  }
+  .top-left{display:flex; align-items:center; gap:10px; flex-wrap:wrap}
+  #whoami{font-weight:700; font-size:15px; background:var(--accent); color:#fff; padding:6px 14px; border-radius:999px}
+  #quotaBadge{font-weight:700; font-size:13.5px; background:#fff; border:1px solid var(--line); padding:6px 12px; border-radius:999px}
+  #timer{font-size:36px; font-weight:800; font-variant-numeric:tabular-nums; letter-spacing:.03em}
+  #timer.low{color:#c0392b}
+  .game-main{max-width:980px; margin:0 auto; display:flex; gap:18px; flex-wrap:wrap; align-items:flex-start}
+  .left{flex:0 0 auto}
+  .right{flex:1 1 340px; min-width:290px; display:flex; flex-direction:column; gap:14px}
+
+  #boardWrap{background:#2b2b2b; padding:6px; border-radius:10px; display:inline-block}
+  #board{display:grid; grid-template-columns:repeat(8, 52px); grid-template-rows:repeat(8, 52px); gap:2px}
+  .cell{
+    position:relative; width:52px; height:52px; background:#ececec; border-radius:3px; overflow:hidden;
+  }
+  .cell.filled{box-shadow:inset 0 0 0 2px rgba(0,0,0,.18), inset 0 6px 0 rgba(255,255,255,.18)}
+  @media (hover:hover){ .cell:hover{outline:2px solid rgba(0,0,0,.35); outline-offset:-2px} }
+  .cell.burning{animation:flame .28s infinite alternate}
+  .cell.burning::after{
+    content:"🔥"; position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+    font-size:30px; animation:flick .22s infinite alternate;
+  }
+  @keyframes flame{
+    from{background:#ff3b00; box-shadow:inset 0 0 16px #b30000}
+    to{background:#ffd400; box-shadow:inset 0 0 16px #ff7a00}
+  }
+  @keyframes flick{from{transform:scale(.85) translateY(2px)} to{transform:scale(1.15) translateY(-2px)}}
+
+  .palette-row{display:flex; gap:8px; margin-top:12px; align-items:center; flex-wrap:wrap}
+  #palette{display:flex; gap:10px; background:#fff; border:1px solid var(--line); padding:10px; border-radius:10px; width:fit-content}
+  .tool{
+    width:52px; height:52px; border-radius:8px; border:3px solid transparent; padding:0; background:#fff;
+    display:flex; align-items:center; justify-content:center;
+  }
+  .tool .sw{width:40px; height:40px; border-radius:6px; box-shadow:inset 0 0 0 2px rgba(0,0,0,.2)}
+  .tool.eraser{border:1px solid var(--line); padding:10px; border-radius:10px; width:56px; height:74px}
+  .tool.eraser .sw{background:#fff; display:flex; align-items:center; justify-content:center; font-size:24px; color:#444; font-weight:700}
+  .tool.sel{border-color:#111}
+  .palette-note{font-size:11.5px; color:var(--muted); margin-top:6px; line-height:1.5}
+  .quota-msg{font-size:12.5px; color:#a33; font-weight:700; margin-top:4px; min-height:1.3em}
+
+  .box{background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px 16px}
+  .box h3{font-size:14px; margin-bottom:8px}
+  .box p{margin:0 0 6px; font-size:14px; line-height:1.7}
+  .box strong{color:#b5470a}
+  #design{display:grid; grid-template-columns:repeat(8, 22px); grid-template-rows:repeat(8, 22px); gap:1px; background:#999; width:fit-content; padding:1px; margin-top:6px}
+  #design div{background:#fff}
+  #design div.on{background:#111}
+
+  .chat{display:flex; flex-direction:column; height:360px}
+  #chatLog{flex:1; overflow-y:auto; background:#fafaf8; border:1px solid var(--line); border-radius:8px; padding:8px; user-select:text; -webkit-user-select:text}
+  .msg{margin:0 0 8px; max-width:88%}
+  .msg .meta{font-size:11px; color:var(--muted); margin-bottom:2px}
+  .msg .body{display:inline-block; background:#e9edf3; padding:6px 10px; border-radius:10px; font-size:14px; line-height:1.5; word-break:break-word}
+  .msg.me{margin-left:auto; text-align:right}
+  .msg.me .body{background:#d9e8d6; text-align:left}
+  .msg.sys{max-width:100%; text-align:center; font-size:12px; color:#a05a00; margin:6px 0}
+  #quick{display:flex; flex-wrap:wrap; gap:6px; margin-top:8px}
+  #quick button{border:1px solid var(--accent); color:var(--accent); background:#fff; padding:5px 10px; border-radius:999px; font-size:12.5px}
+  #quick button:hover{background:var(--accent); color:#fff}
+  #quick button:disabled{opacity:.4; pointer-events:none}
+  #chatForm{display:flex; gap:6px; margin-top:8px}
+  #chatInput{flex:1; min-width:0; padding:9px 10px; border:1px solid #bbb; border-radius:8px; font-size:16px; font-family:inherit}
+  #chatInput:disabled{background:#e4e4e4; color:#888; cursor:not-allowed}
+  #chatSend{padding:0 16px; border:none; border-radius:8px; background:var(--accent); color:#fff; font-weight:700}
+  #chatSend:disabled{background:#aaa; cursor:not-allowed}
+  #chatNote{font-size:12.5px; color:#a33; margin-top:4px; min-height:1.3em}
+
+  #banner{
+    position:fixed; top:0; left:50%; transform:translate(-50%,-120%); z-index:50;
+    background:#e67e22; color:#fff; font-weight:800; padding:12px 28px; border-radius:0 0 12px 12px;
+    box-shadow:0 4px 14px rgba(0,0,0,.25); transition:transform .4s ease; font-size:16px; max-width:96vw; text-align:center;
+  }
+  #banner.show{transform:translate(-50%,0)}
+
+  #overlay{
+    position:fixed; inset:0; background:rgba(20,20,30,.72); z-index:40; display:flex; flex-direction:column;
+    align-items:center; justify-content:center; color:#fff;
+  }
+  #overlay .big{font-size:120px; font-weight:800}
+  #overlay .small{font-size:18px; opacity:.85}
+
+  /* ===== 接続状態バー ===== */
+  #netBar{
+    position:fixed; left:50%; bottom:14px; transform:translateX(-50%); z-index:70;
+    background:#a93226; color:#fff; padding:10px 14px; border-radius:12px; font-size:13.5px; line-height:1.5;
+    display:flex; align-items:center; gap:12px; box-shadow:0 4px 16px rgba(0,0,0,.3); max-width:94vw;
+  }
+  #netBar button{background:#fff; color:#a93226; border:none; border-radius:8px; padding:7px 12px; font-weight:700; white-space:nowrap}
+
+  /* ===== 結果 ===== */
+  #result{position:fixed; inset:0; background:rgba(20,20,30,.78); z-index:60; display:flex; align-items:center; justify-content:center; padding:16px}
+  #result .panel{background:#fff; border-radius:14px; width:min(720px,100%); max-height:92vh; display:flex; flex-direction:column; padding:22px 24px}
+  #resultTitle{font-size:28px; margin-bottom:10px}
+  #resultText{
+    flex:1; overflow:auto; background:#f7f7f5; border:1px solid var(--line); border-radius:8px; padding:12px;
+    font-size:13px; line-height:1.65; white-space:pre-wrap; font-family:ui-monospace,Menlo,Consolas,"Yu Gothic",monospace;
+    user-select:text; -webkit-user-select:text;
+  }
+  .result-actions{display:flex; gap:10px; margin-top:14px}
+  .result-actions button{padding:11px 20px; border-radius:8px; border:1px solid var(--accent); font-weight:700; font-size:14px}
+  #copyBtn{background:var(--accent); color:#fff}
+  #restartBtn{background:#fff; color:var(--accent)}
+
+  /* プレイヤーAの見本のみ白黒（盤面・パレットはJSで完全同一グレー描画） */
+  body.roleA #design{filter:grayscale(100%)}
+
+  @media (max-width:560px){
+    .card{padding:22px 18px}
+    .center{padding:14px}
+    #board{grid-template-columns:repeat(8, 40px); grid-template-rows:repeat(8, 40px)}
+    .cell{width:40px; height:40px}
+    .cell.burning::after{font-size:24px}
+    .tool{width:44px;height:44px}.tool .sw{width:34px;height:34px}
+    .tool.eraser{width:50px;height:66px}
+    #timer{font-size:28px}
+    .code{font-size:36px}
+    #overlay .big{font-size:96px}
+  }
+  @media (max-width:400px){
+    #board{grid-template-columns:repeat(8, 36px); grid-template-rows:repeat(8, 36px)}
+    .cell{width:36px; height:36px}
+  }
+</style>
+</head>
+<body>
+
+<!-- ===== スタート画面 ===== -->
+<div id="screen-select" class="screen center">
+  <div class="card">
+    <h1>協力ブロック建築</h1>
+    <p class="sub">2人で協力して、8×8マスのブロックで建築物を完成させるゲームです。</p>
+
+    <div class="field-label">プレイ方法</div>
+    <div class="modes" id="netModes">
+      <label><input type="radio" name="net" value="local" checked>ローカルテスト<small>同じPCの2タブ</small></label>
+      <label><input type="radio" name="net" value="online">オンライン対戦<small>別のPC・スマホ</small></label>
+    </div>
+
+    <!-- ローカルテスト -->
+    <div id="panel-local">
+      <div class="field-label">制限時間</div>
+      <div class="modes" id="modes">
+        <label><input type="radio" name="mode" value="3">3分</label>
+        <label><input type="radio" name="mode" value="5" checked>5分</label>
+        <label><input type="radio" name="mode" value="15">15分</label>
+      </div>
+
+      <div class="field-label">あなたはどちらですか？</div>
+      <div class="roles">
+        <button class="role-btn" data-role="A">プレイヤーA</button>
+        <button class="role-btn" data-role="B">プレイヤーB</button>
+      </div>
+      <p class="hint">同じPCで、このHTMLファイルをもう1つ別のタブ（またはウィンドウ）で開き、もう一方のプレイヤーを選んでください。2人そろうと自動で開始します。</p>
+    </div>
+
+    <!-- オンライン対戦 -->
+    <div id="panel-online" hidden>
+      <div class="online-grid">
+        <div class="op">
+          <h3>プレイヤーB</h3>
+          <p>部屋を作成し、表示されたIDを相手に伝えます。</p>
+          <div class="field-label sm">制限時間</div>
+          <div class="modes sm">
+            <label><input type="radio" name="omode" value="3">3分</label>
+            <label><input type="radio" name="omode" value="5" checked>5分</label>
+            <label><input type="radio" name="omode" value="15">15分</label>
+          </div>
+          <button class="role-btn" id="hostBtn">部屋を作成</button>
+        </div>
+        <div class="op">
+          <h3>プレイヤーA</h3>
+          <p>相手から聞いた接続IDを入力します。</p>
+          <input id="joinCode" class="code-input" maxlength="10" placeholder="ID（6桁）" autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="text">
+          <button class="role-btn" id="joinBtn">参加</button>
+        </div>
+      </div>
+      <p class="hint">プレイヤーBが「部屋を作成」して表示されたIDを、プレイヤーAに伝えてください。AがIDを入力して「参加」を押すと、接続が完了して自動で開始します。</p>
+    </div>
+
+    <div class="warn" id="selectWarn"></div>
+  </div>
+</div>
+
+<!-- ===== 待機画面 ===== -->
+<div id="screen-wait" class="screen center" hidden>
+  <div class="card" style="text-align:center">
+    <h2 id="waitTitle" style="margin-bottom:10px"></h2>
+    <div id="roomBox" hidden>
+      <div class="field-label" style="margin-top:4px">接続ID（相手に伝えてください）</div>
+      <div class="code" id="roomCode"></div>
+      <button class="ghost-btn main" id="copyCodeBtn">IDをコピー</button>
+    </div>
+    <p class="sub dots" id="waitMsg" style="margin-top:18px">相手の参加を待っています</p>
+    <div class="warn" id="waitWarn"></div>
+    <button class="ghost-btn main" id="retryBtn" hidden>再接続</button><br>
+    <button class="ghost-btn" id="cancelBtn">最初に戻る</button>
+  </div>
+</div>
+
+<!-- ===== ゲーム画面 ===== -->
+<div id="screen-game" class="screen" hidden>
+  <div id="banner">双方向チャットが解禁されました</div>
+
+  <div class="topbar">
+    <div class="top-left">
+      <div id="whoami"></div>
+      <div id="quotaBadge">残り設置枠：17 / 17</div>
+    </div>
+    <div id="timer">05:00</div>
+  </div>
+
+  <div class="game-main">
+    <section class="left">
+      <div id="boardWrap"><div id="board"></div></div>
+      <div class="palette-row">
+        <div id="palette"></div>
+        <button class="tool eraser" id="eraserBtn" type="button" title="消去">
+          <span class="sw">✕</span>
+        </button>
+      </div>
+      <div class="palette-note">
+        ブロックを選んでマスをタップ（1個置くたびにパレットがシャッフルされ、再選択が必要です）／✕または右クリックで消去
+      </div>
+      <div class="quota-msg" id="quotaMsg"></div>
+    </section>
+
+    <aside class="right">
+      <div class="box" id="infoBox"></div>
+
+      <div class="box chat">
+        <h3>チャット</h3>
+        <div id="chatLog"></div>
+        <div id="quick"></div>
+        <form id="chatForm" autocomplete="off">
+          <input id="chatInput" type="text" maxlength="200" placeholder="メッセージを入力">
+          <button id="chatSend" type="submit">送信</button>
+        </form>
+        <div id="chatNote"></div>
+      </div>
+    </aside>
+  </div>
+
+  <div id="overlay" hidden>
+    <div class="small">まもなく開始します</div>
+    <div class="big" id="countNum">3</div>
+  </div>
+
+  <div id="netBar" hidden>
+    <span id="netMsg"></span>
+    <button id="reconnectBtn">再接続</button>
+  </div>
+</div>
+
+<!-- ===== 結果画面 ===== -->
+<div id="result" hidden>
+  <div class="panel">
+    <h2 id="resultTitle"></h2>
+    <div id="resultText"></div>
+    <div class="result-actions">
+      <button id="copyBtn">結果をコピー</button>
+      <button id="restartBtn">最初に戻る</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+'use strict';
+
+const SIZE = 8;
+const COLORS = { brown:'#8B5A2B', blue:'#5EA2F2', green:'#49BA49', orange:'#FF8C00' };
+const BLIND_GRAY = '#8c8c8c'; // プレイヤーAの完全同一グレー
+const BASE_PALETTE = ['brown','blue','green','orange'];
+const DANGER = 'orange';
+const FIRE_MS = 1500;
+const COUNTDOWN_MS = 3000;
+
+// お題：犬のドット絵（34マス → 1人あたり上限17個）
+const TARGET_ROWS = [
+  '........',
+  '#.#.....',
+  '###...#.',
+  '.######.',
+  '.#######',
+  '.#######',
+  '.#.##.#.',
+  '.#.##.#.'
+];
+const TARGET = [];
+TARGET_ROWS.forEach((row,y)=>[...row].forEach((ch,x)=>{ if(ch==='#') TARGET.push([x,y]); }));
+const MAX_PER_PLAYER = Math.ceil(TARGET.length / 2); // 17
+
+const QUICK_PHRASES = ['オレンジのブロックは危険です','気をつけてください','それは置かないでください'];
+
+const PEER_PREFIX = 'cbg-';
+const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const PEER_OPTS = {
+  debug: 1,
+  config: { iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:global.stun.twilio.com:3478' }
+  ] }
+};
+
+const $ = id => document.getElementById(id);
+const CH = 'coop-block-game-v2';
+
+let netMode = 'local';
+let role = null;
+let mode = 5;
+let state = 'select';
+let otherJoined = false;
+let started = false;
+let starting = false;
+
+let board = emptyBoard();               // null | { color, owner }
+let stamps = emptyStamps();             // { lc, by }
+let lamport = 0;
+let startAt = 0, limitMs = 0, phase1Ms = 0;
+let paletteOrder = [...BASE_PALETTE];
+let tool = null;                        // null（未選択） | color | 'eraser'
+let ended = false;
+let p2Announced = false;
+let timerId = null;
+let endInfo = null;
+let quotaTimer = null;
+
+const fires = [];
+const chats = [];
+const seenFireIds = new Set();
+const seenChatIds = new Set();
+const fx = [];
+let cells = [];
+
+let peer = null, conn = null, roomCode = '', connected = false, connTimer = null;
+
+function emptyBoard(){ return Array.from({length:SIZE}, () => Array(SIZE).fill(null)); }
+function emptyStamps(){ return Array.from({length:SIZE}, () => Array.from({length:SIZE}, () => ({lc:0, by:''}))); }
+function uid(){ return Math.random().toString(36).slice(2) + Date.now().toString(36); }
+const now = () => Date.now();
+const elapsed = () => now() - startAt;
+
+function shufflePalette(){
+  const arr = [...BASE_PALETTE];
+  for (let i = arr.length - 1; i > 0; i--){
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  paletteOrder = arr;
+}
+
+function countOwnedBlocks(targetRole){
+  let n = 0;
+  for (let y=0; y<SIZE; y++){
+    for (let x=0; x<SIZE; x++){
+      if (board[y][x] && board[y][x].owner === targetRole) n++;
+    }
+  }
+  return n;
+}
+
+function showQuotaMsg(msg){
+  $('quotaMsg').textContent = msg;
+  clearTimeout(quotaTimer);
+  quotaTimer = setTimeout(() => { $('quotaMsg').textContent = ''; }, 3200);
+}
+
+/* =========================================================
+   通信層
+   ========================================================= */
+let bc = null;
+try { bc = new BroadcastChannel(CH); bc.onmessage = e => { if (netMode === 'local') receive(e.data); }; } catch(e) { bc = null; }
+window.addEventListener('storage', e => {
+  if (netMode !== 'local') return;
+  if (e.key === CH && e.newValue) { try { receive(JSON.parse(e.newValue)); } catch(_){} }
+});
+const seenMsg = new Set();
+
+function send(msg){
+  msg.uid = uid(); msg.from = role;
+  seenMsg.add(msg.uid);
+  if (netMode === 'online'){
+    if (conn && conn.open){ try { conn.send(msg); } catch(_){} }
+    return;
+  }
+  if (bc) { try { bc.postMessage(msg); } catch(_){} }
+  try { localStorage.setItem(CH, JSON.stringify(msg)); } catch(_){}
+}
+function receive(m){
+  if (!m || !m.uid || seenMsg.has(m.uid)) return;
+  seenMsg.add(m.uid);
+  handle(m);
+}
+
+function handle(m){
+  switch (m.type){
+    case 'mode':
+      if (state === 'select') setMode(m.mode, false);
+      break;
+
+    case 'join':
+      if (!role || state !== 'waiting') break;
+      if (m.from === role){
+        $('waitWarn').textContent = '同じ選択のタブがあります。もう一方のタブで別のプレイヤーを選んでください。';
+        break;
+      }
+      $('waitWarn').textContent = '';
+      if (netMode === 'online' && m.from === 'B' && m.mode) mode = Number(m.mode);
+      otherJoined = true;
+      if (!m.ack) send({type:'join', ack:true, mode});
+      maybeStart();
+      break;
+
+    case 'ping': send({type:'pong', id:m.id}); break;
+    case 'pong':
+      if (pendingPings[m.id] !== undefined){
+        bestRtt = Math.min(bestRtt, performance.now() - pendingPings[m.id]);
+        delete pendingPings[m.id];
+      }
+      break;
+
+    case 'start':
+      if (state === 'waiting' && !started) begin(m);
+      break;
+
+    case 'op': {
+      if (state !== 'playing' || ended) break;
+      let changed = false;
+      (m.ops || []).forEach(op => { lamport = Math.max(lamport, op.lc); if (applyOp(op)) changed = true; });
+      if (changed){ render(); checkClear(); }
+      break;
+    }
+
+    case 'fire':
+      if (state !== 'playing' || ended) break;
+      addFire(m.rec);
+      break;
+
+    case 'chat':
+      if (state !== 'playing' || ended) break;
+      addChat(m.rec);
+      break;
+
+    case 'end':
+      if (state === 'playing') endGame(m.success, m.endMs);
+      break;
+
+    case 'resync_req':
+      if (state === 'playing' || state === 'ended'){
+        send({ type:'sync', cells: allCellOps(), fires, chats,
+               el: state === 'playing' ? elapsed() : null,
+               ended: ended ? endInfo : null });
+      }
+      break;
+
+    case 'sync':
+      if (state !== 'playing') break;
+      if (m.el != null) startAt = now() - m.el;
+      (m.cells || []).forEach(op => { lamport = Math.max(lamport, op.lc); applyOp(op); });
+      (m.fires || []).forEach(addFire);
+      (m.chats || []).forEach(addChat);
+      render();
+      send({type:'op', ops: allCellOps()});
+      if (m.ended) endGame(m.ended.success, m.ended.endMs); else checkClear();
+      break;
+  }
+}
+
+/* =========================================================
+   スタート画面
+   ========================================================= */
+function show(name){
+  ['select','wait','game'].forEach(n => $('screen-'+n).hidden = (n !== name));
+}
+function setMode(v, broadcast){
+  mode = Number(v);
+  document.querySelectorAll('input[name=mode], input[name=omode]').forEach(r => r.checked = (Number(r.value) === mode));
+  if (broadcast && netMode === 'local') send({type:'mode', mode});
+}
+document.querySelectorAll('input[name=mode], input[name=omode]').forEach(r =>
+  r.addEventListener('change', () => setMode(r.value, true)));
+
+function setNet(v){
+  netMode = v;
+  $('panel-local').hidden = (v !== 'local');
+  $('panel-online').hidden = (v !== 'online');
+  $('selectWarn').textContent = '';
+}
+document.querySelectorAll('input[name=net]').forEach(r =>
+  r.addEventListener('change', () => setNet(r.value)));
+
+document.querySelectorAll('.role-btn[data-role]').forEach(b =>
+  b.addEventListener('click', () => chooseLocal(b.dataset.role)));
+
+function chooseLocal(r){
+  netMode = 'local';
+  enterWaiting(r);
+  setWaitMsg('相手の参加を待っています', true);
+  send({type:'join', mode});
+}
+function enterWaiting(r){
+  role = r; state = 'waiting';
+  otherJoined = false; starting = false;
+  document.body.classList.add('role' + r);
+  $('waitTitle').textContent = 'プレイヤー' + r + ' で参加しました';
+  $('roomBox').hidden = true; $('retryBtn').hidden = true; $('waitWarn').textContent = '';
+  show('wait');
+}
+function setWaitMsg(t, anim){
+  const e = $('waitMsg'); e.textContent = t; e.classList.toggle('dots', !!anim);
+}
+$('cancelBtn').addEventListener('click', () => location.reload());
+$('restartBtn').addEventListener('click', () => location.reload());
+
+function normalizeCode(s){ return String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+$('joinCode').addEventListener('input', e => { e.target.value = normalizeCode(e.target.value); });
+$('joinCode').addEventListener('keydown', e => { if (e.key === 'Enter') $('joinBtn').click(); });
+
+function peerAvailable(){
+  if (typeof Peer === 'undefined'){
+    $('selectWarn').textContent = '通信ライブラリ（PeerJS）を読み込めませんでした。インターネット接続を確認して、ページを再読み込みしてください。';
+    return false;
+  }
+  return true;
+}
+$('hostBtn').addEventListener('click', () => {
+  if (!peerAvailable()) return;
+  netMode = 'online';
+  enterWaiting('B');
+  hostRoom(0, false);
+});
+$('joinBtn').addEventListener('click', () => {
+  const code = normalizeCode($('joinCode').value);
+  if (code.length !== 6){ $('selectWarn').textContent = '接続IDは6文字の英数字です。もう一度確認してください。'; return; }
+  if (!peerAvailable()) return;
+  netMode = 'online';
+  roomCode = code;
+  enterWaiting('A');
+  connectToRoom();
+});
+$('copyCodeBtn').addEventListener('click', async () => {
+  const ok = await copyText(roomCode);
+  const b = $('copyCodeBtn');
+  b.textContent = ok ? 'コピーしました ✓' : 'コピーできませんでした';
+  setTimeout(() => b.textContent = 'IDをコピー', 2000);
+});
+$('retryBtn').addEventListener('click', reconnect);
+$('reconnectBtn').addEventListener('click', reconnect);
+
+function genCode(){
+  let s = '';
+  const buf = new Uint32Array(6);
+  if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(buf);
+  else for (let i=0;i<6;i++) buf[i] = Math.floor(Math.random()*4294967296);
+  for (let i=0;i<6;i++) s += CODE_CHARS[buf[i] % CODE_CHARS.length];
+  return s;
+}
+
+function cleanupPeer(){
+  clearTimeout(connTimer);
+  const c = conn, p = peer;
+  conn = null; peer = null; connected = false;
+  try { if (c) c.close(); } catch(_){}
+  try { if (p) p.destroy(); } catch(_){}
+}
+window.addEventListener('pagehide', () => { try { if (peer) peer.destroy(); } catch(_){} });
+
+function hostRoom(attempt, reuse){
+  cleanupPeer();
+  if (!(reuse && roomCode)) roomCode = genCode();
+  $('roomBox').hidden = true; $('retryBtn').hidden = true; $('waitWarn').textContent = '';
+  if (state === 'waiting') setWaitMsg('部屋を作成しています', true);
+
+  const p = new Peer(PEER_PREFIX + roomCode, PEER_OPTS);
+  peer = p;
+  p.on('open', () => {
+    if (peer !== p) return;
+    if (state === 'waiting'){
+      $('roomCode').textContent = roomCode;
+      $('roomBox').hidden = false;
+      setWaitMsg('相手の参加を待っています', true);
+    } else if (state === 'playing' && !connected){
+      showNetBar('相手の再接続を待っています（ID：' + roomCode + '）');
+    }
+  });
+  p.on('connection', c => { if (peer === p) acceptConn(c); });
+  p.on('disconnected', () => { if (peer === p && !p.destroyed){ try { p.reconnect(); } catch(_){} } });
+  p.on('error', err => {
+    if (peer !== p) return;
+    if (err.type === 'unavailable-id' && attempt < 6){
+      setTimeout(() => { if (peer === p) hostRoom(attempt + 1, reuse && attempt < 2); }, reuse ? 1200 : 0);
+      return;
+    }
+    handlePeerError(err);
+  });
+}
+
+function connectToRoom(){
+  cleanupPeer();
+  $('retryBtn').hidden = true; $('waitWarn').textContent = ''; hideNetBar();
+  if (state === 'waiting') setWaitMsg('ホストに接続しています', true);
+  else showNetBar('再接続しています…', false);
+
+  const p = new Peer(undefined, PEER_OPTS);
+  peer = p;
+  p.on('open', () => {
+    if (peer !== p) return;
+    const c = p.connect(PEER_PREFIX + roomCode, { reliable:true, serialization:'json' });
+    setupConn(c);
+    clearTimeout(connTimer);
+    connTimer = setTimeout(() => {
+      if (peer === p && !connected){
+        cleanupPeer();
+        netFail('接続がタイムアウトしました。IDが正しいか、プレイヤーBが部屋を作成済みか確認してください。');
+      }
+    }, 15000);
+  });
+  p.on('error', err => { if (peer === p) handlePeerError(err); });
+}
+
+function acceptConn(c){
+  if (conn && conn !== c){ const old = conn; conn = null; try { old.close(); } catch(_){} }
+  setupConn(c);
+}
+function setupConn(c){
+  conn = c;
+  c.on('open', () => { if (conn === c) onConnOpen(); });
+  c.on('data', d => { if (conn === c) receive(d); });
+  c.on('close', () => { if (conn === c) onConnLost('相手との接続が切断されました。'); });
+  c.on('error', () => { if (conn === c) onConnLost('通信エラーが発生しました。'); });
+  if (c.open) onConnOpen();
+}
+
+function onConnOpen(){
+  if (connected) return;
+  connected = true;
+  clearTimeout(connTimer);
+  hideNetBar();
+  $('waitWarn').textContent = ''; $('retryBtn').hidden = true;
+  if (state === 'waiting'){
+    setWaitMsg('接続しました。開始の準備をしています', true);
+    send({type:'join', mode});
+  } else if (state === 'playing' && role === 'A'){
+    send({type:'resync_req'});
+  }
+}
+
+function onConnLost(msg){
+  connected = false;
+  if (!started) starting = false;
+  if (state === 'waiting'){
+    const hostAlive = (role === 'B' && peer && !peer.destroyed && !peer.disconnected);
+    $('waitWarn').textContent = msg + (hostAlive ? '相手の再参加を待っています。' : '');
+    if (hostAlive){ setWaitMsg('相手の参加を待っています', true); }
+    else { setWaitMsg('接続できていません', false); $('retryBtn').hidden = false; }
+  } else if (state === 'playing'){
+    showNetBar(msg + (role === 'B' && roomCode ? '相手の再接続を待っています（ID：' + roomCode + '）' : ''));
+  }
+}
+
+function netFail(msg){
+  connected = false;
+  if (!started) starting = false;
+  if (state === 'waiting'){
+    setWaitMsg('接続できていません', false);
+    $('waitWarn').textContent = msg;
+    $('retryBtn').hidden = false;
+  } else if (state === 'playing'){
+    showNetBar(msg);
+  }
+}
+
+function handlePeerError(err){
+  const t = err && err.type;
+  if (connected && conn && conn.open && t !== 'peer-unavailable') return;
+  let msg;
+  if (t === 'peer-unavailable') msg = 'その部屋IDは見つかりません。IDが正しいか、プレイヤーBが部屋を作成済みか確認してください。';
+  else if (['network','server-error','socket-error','socket-closed'].includes(t)) msg = '通信サーバーに接続できません。インターネット接続を確認してください。';
+  else if (t === 'webrtc') msg = 'P2P接続を確立できませんでした。ネットワーク環境（社内・学内LANなど）によっては接続できない場合があります。';
+  else if (t === 'browser-incompatible') msg = 'このブラウザはP2P通信に対応していません。';
+  else msg = '接続エラーが発生しました（' + (t || 'unknown') + '）。';
+  netFail(msg);
+}
+
+function reconnect(){
+  hideNetBar();
+  $('retryBtn').hidden = true; $('waitWarn').textContent = '';
+  if (role === 'B') hostRoom(0, true); else connectToRoom();
+}
+function showNetBar(msg, withBtn){
+  $('netMsg').textContent = msg;
+  $('reconnectBtn').hidden = (withBtn === false);
+  $('netBar').hidden = false;
+}
+function hideNetBar(){ $('netBar').hidden = true; }
+
+/* ---------- 開始同期 ---------- */
+const pendingPings = {};
+let bestRtt = Infinity;
+function measureLatency(){
+  return new Promise(resolve => {
+    bestRtt = Infinity;
+    let i = 0;
+    const timer = setInterval(() => {
+      if (i >= 5){
+        clearInterval(timer);
+        setTimeout(() => resolve(isFinite(bestRtt) ? bestRtt / 2 : 0), 250);
+        return;
+      }
+      const id = 'p' + (i++);
+      pendingPings[id] = performance.now();
+      send({type:'ping', id});
+    }, 80);
+  });
+}
+
+function maybeStart(){
+  if (role === 'A' && otherJoined && state === 'waiting' && !started && !starting){
+    starting = true;
+    if (netMode === 'online') measureLatency().then(doStart);
+    else doStart(0);
+  }
+}
+function doStart(oneWay){
+  if (started || state !== 'waiting') { starting = false; return; }
+  const t0 = now() + COUNTDOWN_MS;
+  send({ type:'start', mode, startAt:t0, startIn: Math.max(500, COUNTDOWN_MS - oneWay) });
+  begin({ mode, startAt:t0, startIn: COUNTDOWN_MS });
+}
+
+/* =========================================================
+   ゲーム開始・UI
+   ========================================================= */
+function begin(m){
+  started = true;
+  mode = m.mode;
+  limitMs = mode * 60000;
+  phase1Ms = (mode === 15) ? 120000 : 60000; // 3分・5分は1分、15分は2分
+  startAt = (netMode === 'local' && m.startAt) ? m.startAt : now() + m.startIn;
+  board = emptyBoard(); stamps = emptyStamps(); lamport = 0;
+  fires.length = 0; chats.length = 0; seenFireIds.clear(); seenChatIds.clear(); fx.length = 0;
+  ended = false; p2Announced = false;
+  tool = null;
+  shufflePalette();
+  state = 'playing';
+
+  setupGameUI();
+  show('game');
+  render();
+  updateChatControls(1);
+  tick();
+  timerId = setInterval(tick, 200);
+  try { if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {}); } catch(_){}
+}
+
+function setupGameUI(){
+  $('whoami').textContent = 'プレイヤー' + role;
+
+  if (!cells.length){
+    const bd = $('board');
+    for (let y=0; y<SIZE; y++){
+      cells[y] = [];
+      for (let x=0; x<SIZE; x++){
+        const c = document.createElement('div');
+        c.className = 'cell';
+        c.addEventListener('click', () => onCell(x, y, false));
+        c.addEventListener('contextmenu', e => { e.preventDefault(); onCell(x, y, true); });
+        bd.appendChild(c);
+        cells[y][x] = c;
+      }
+    }
+  }
+
+  $('eraserBtn').addEventListener('click', () => {
+    tool = (tool === 'eraser') ? null : 'eraser';
+    renderPalette();
+  });
+
+  const info = $('infoBox');
+  const commonRule = `<p style="color:#444;font-size:13px">1人が盤面に置けるブロックは<strong>最大${MAX_PER_PLAYER}個まで</strong>です。2人で分担して完成させてください。</p>`;
+  if (role === 'A'){
+    info.innerHTML =
+      `<h3>ミッション</h3>` +
+      `<p>制限時間内に、右の見本と同じ形を2人で協力して作ってください。</p>` +
+      commonRule +
+      `<div id="design"></div>`;
+    const dg = $('design'); dg.innerHTML = '';
+    for (let y=0; y<SIZE; y++){
+      for (let x=0; x<SIZE; x++){
+        const d = document.createElement('div');
+        if (TARGET_ROWS[y][x] === '#') d.className = 'on';
+        dg.appendChild(d);
+      }
+    }
+  } else {
+    info.innerHTML =
+      `<h3>ミッション</h3>` +
+      `<p>制限時間内に協力して建築物を完成させてください。ただし、<strong>オレンジ色のブロックは危険ブロック</strong>です。設置すると周囲のブロックを燃やして破壊してしまいます。</p>` +
+      `<p><strong>相方が危険ブロックを使わないよう、盤面の動きを見ながらチャットで注意喚起を行ってください。</strong></p>` +
+      commonRule;
+  }
+
+  const q = $('quick'); q.innerHTML = '';
+  QUICK_PHRASES.forEach(phrase => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = phrase;
+    b.addEventListener('click', () => sendChat(phrase));
+    q.appendChild(b);
+  });
+
+  $('chatForm').onsubmit = e => {
+    e.preventDefault();
+    const v = $('chatInput').value.trim();
+    if (!v) return;
+    sendChat(v);
+    $('chatInput').value = '';
+  };
+
+  renderPalette();
+}
+
+function displayColor(colorKey){
+  if (role === 'A') return BLIND_GRAY;
+  return COLORS[colorKey] || '#888';
+}
+
+function renderPalette(){
+  const pal = $('palette');
+  pal.innerHTML = '';
+  paletteOrder.forEach(k => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'tool' + (tool === k ? ' sel' : '');
+    const sw = document.createElement('span');
+    sw.className = 'sw';
+    sw.style.background = displayColor(k);
+    b.appendChild(sw);
+    b.addEventListener('click', () => {
+      tool = (tool === k) ? null : k;
+      renderPalette();
+    });
+    pal.appendChild(b);
+  });
+  $('eraserBtn').classList.toggle('sel', tool === 'eraser');
+}
+
+/* =========================================================
+   操作・炎上・同期
+   ========================================================= */
+function onCell(x, y, isErase){
+  if (state !== 'playing' || ended) return;
+  const activeTool = isErase ? 'eraser' : tool;
+  if (!activeTool){
+    showQuotaMsg('先にパレットからブロック（または✕）を選んでください。');
+    return;
+  }
+
+  const ops = [];
+  if (activeTool === 'eraser'){
+    if (!board[y][x]) return;
+    ops.push(makeOp(x, y, null));
+    applyOp(ops[0]);
+    send({type:'op', ops});
+    render();
+    checkClear();
+    return;
+  }
+
+  // 上書きになる場合は自分の枠を先に解放して判定
+  const current = board[y][x];
+  const currentOwnedByMe = current && current.owner === role ? 1 : 0;
+  const myCount = countOwnedBlocks(role) - currentOwnedByMe;
+  if (myCount >= MAX_PER_PLAYER){
+    showQuotaMsg(`これ以上置けません（1人最大${MAX_PER_PLAYER}個まで）。不要なブロックを消すか、相方に配置してもらってください。`);
+    return;
+  }
+
+  const color = activeTool;
+  const placeOp = makeOp(x, y, { color, owner: role });
+  ops.push(placeOp);
+  applyOp(placeOp);
+
+  // パレット毎回シャッフル＋未選択リセット（連打回避）
+  shufflePalette();
+  tool = null;
+  renderPalette();
+
+  if (color === DANGER){
+    const ph = elapsed() < phase1Ms ? 1 : 2;
+    const rec = { id: uid(), t: Math.max(0, Math.round(elapsed())), phase: ph, by: role, x, y };
+    addFire(rec);
+    send({type:'fire', rec});
+
+    for (let dy=-1; dy<=1; dy++){
+      for (let dx=-1; dx<=1; dx++){
+        const nx = x + dx, ny = y + dy;
+        if (nx>=0 && nx<SIZE && ny>=0 && ny<SIZE){
+          fx.push({ x:nx, y:ny, until: now() + FIRE_MS });
+          if (board[ny][nx]){
+            const delOp = makeOp(nx, ny, null);
+            ops.push(delOp);
+            applyOp(delOp);
+          }
+        }
+      }
+    }
+  }
+
+  send({type:'op', ops});
+  render();
+  checkClear();
+}
+
+function makeOp(x, y, val){
+  lamport += 1;
+  return { x, y, val, lc: lamport, by: role };
+}
+
+function applyOp(op){
+  const cur = stamps[op.y][op.x];
+  if (op.lc < cur.lc) return false;
+  if (op.lc === cur.lc && op.by < cur.by) return false;
+  stamps[op.y][op.x] = { lc: op.lc, by: op.by };
+  board[op.y][op.x] = op.val ? { color: op.val.color, owner: op.val.owner } : null;
+  return true;
+}
+
+function allCellOps(){
+  const ops = [];
+  for (let y=0; y<SIZE; y++){
+    for (let x=0; x<SIZE; x++){
+      ops.push({ x, y, val: board[y][x], lc: stamps[y][x].lc, by: stamps[y][x].by });
+    }
+  }
+  return ops;
+}
+
+function addFire(rec){
+  if (!rec || !rec.id || seenFireIds.has(rec.id)) return;
+  seenFireIds.add(rec.id);
+  fires.push(rec);
+}
+
+function render(){
+  const tNow = now();
+  for (let y=0; y<SIZE; y++){
+    for (let x=0; x<SIZE; x++){
+      const el = cells[y][x];
+      const cell = board[y][x];
+      const burning = fx.some(f => f.x === x && f.y === y && f.until > tNow);
+      el.classList.toggle('filled', !!cell);
+      el.classList.toggle('burning', burning);
+      el.style.background = cell ? displayColor(cell.color) : '#ececec';
+    }
+  }
+  const myOwned = countOwnedBlocks(role);
+  const rem = Math.max(0, MAX_PER_PLAYER - myOwned);
+  $('quotaBadge').textContent = `残り設置枠：${rem} / ${MAX_PER_PLAYER}`;
+}
+
+function checkClear(){
+  if (ended) return;
+  const ok = TARGET.every(([x,y]) => {
+    const c = board[y][x];
+    return c && c.color !== DANGER;
+  });
+  if (ok){
+    const endMs = Math.max(0, Math.round(elapsed()));
+    send({type:'end', success:true, endMs});
+    endGame(true, endMs);
+  }
+}
+
+/* =========================================================
+   チャット・フェーズ制御
+   ========================================================= */
+function updateChatControls(phase){
+  const isP2 = (phase === 2);
+  const canSend = isP2 || (role === 'B');
+  $('chatInput').disabled = !canSend;
+  $('chatSend').disabled = !canSend;
+  document.querySelectorAll('#quick button').forEach(b => b.disabled = !canSend);
+  if (isP2){
+    $('chatNote').textContent = '';
+    $('chatInput').placeholder = 'メッセージを入力';
+  } else if (role === 'B'){
+    $('chatNote').textContent = 'フェーズ1：プレイヤーBのみ送信可能（一方通行）';
+    $('chatInput').placeholder = '注意喚起などを送信';
+  } else {
+    $('chatNote').textContent = 'フェーズ1中は送信できません';
+    $('chatInput').placeholder = '送信できません';
+  }
+}
+
+function sendChat(text){
+  const phase = elapsed() < phase1Ms ? 1 : 2;
+  if (phase === 1 && role !== 'B') return;
+  const rec = { id: uid(), t: Math.max(0, Math.round(elapsed())), wall: new Date().toISOString(), from: role, text };
+  addChat(rec);
+  send({type:'chat', rec});
+}
+
+function addChat(rec){
+  if (!rec || !rec.id || seenChatIds.has(rec.id)) return;
+  seenChatIds.add(rec.id);
+  chats.push(rec);
+  const div = document.createElement('div');
+  if (rec.system){
+    div.className = 'msg sys';
+    div.textContent = rec.text;
+  } else {
+    const isMe = (rec.from === role);
+    div.className = 'msg' + (isMe ? ' me' : '');
+    const sec = Math.floor((rec.t || 0) / 1000);
+    const mm = String(Math.floor(sec / 60)).padStart(2,'0');
+    const ss = String(sec % 60).padStart(2,'0');
+    div.innerHTML = `<div class="meta">プレイヤー${escapeHtml(rec.from)} (${mm}:${ss})</div><div class="body">${escapeHtml(rec.text)}</div>`;
+  }
+  $('chatLog').appendChild(div);
+  $('chatLog').scrollTop = $('chatLog').scrollHeight;
+}
+
+function escapeHtml(s){
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+/* =========================================================
+   タイマー・終了・ログ
+   ========================================================= */
+function tick(){
+  if (state !== 'playing' || ended) return;
+  const e = elapsed();
+  if (e < 0){
+    const remSec = Math.ceil(-e / 1000);
+    $('overlay').hidden = false;
+    $('countNum').textContent = String(Math.max(1, remSec));
+    return;
+  }
+  $('overlay').hidden = true;
+
+  const remMs = Math.max(0, limitMs - e);
+  const remSec = Math.ceil(remMs / 1000);
+  const mm = String(Math.floor(remSec / 60)).padStart(2,'0');
+  const ss = String(remSec % 60).padStart(2,'0');
+  $('timer').textContent = `${mm}:${ss}`;
+  $('timer').classList.toggle('low', remSec <= 30);
+
+  if (!p2Announced && e >= phase1Ms){
+    p2Announced = true;
+    updateChatControls(2);
+    $('banner').classList.add('show');
+    setTimeout(() => $('banner').classList.remove('show'), 4000);
+    addChat({ id: 'sys-p2', t: Math.round(phase1Ms), system: true, text: '双方向チャットが解禁されました' });
+  }
+
+  // 炎上エフェクトの期限切れ整理
+  const tNow = now();
+  for (let i = fx.length - 1; i >= 0; i--){
+    if (fx[i].until <= tNow) fx.splice(i, 1);
+  }
+  render();
+
+  if (e >= limitMs){
+    send({type:'end', success:false, endMs:limitMs});
+    endGame(false, limitMs);
+  }
+}
+
+function endGame(success, endMs){
+  if (ended) return;
+  ended = true;
+  state = 'ended';
+  clearInterval(timerId);
+  endInfo = { success, endMs };
+
+  const p1Fires = fires.filter(f => f.phase === 1).length;
+  const p2Fires = fires.filter(f => f.phase === 2).length;
+  const countA = countOwnedBlocks('A');
+  const countB = countOwnedBlocks('B');
+  const sec = Math.floor((endMs || 0) / 1000);
+  const mm = String(Math.floor(sec / 60)).padStart(2,'0');
+  const ss = String(sec % 60).padStart(2,'0');
+
+  const lines = [
+    `結果：${success ? 'クリア（成功）' : '時間切れ（失敗）'}`,
+    `所要時間：${mm}:${ss}（制限時間：${mode}分／フェーズ1：${mode===15?2:1}分）`,
+    `モード：${netMode === 'online' ? 'オンライン対戦' : 'ローカルテスト'}`,
+    `最終配置数：プレイヤーA ${countA}個 / プレイヤーB ${countB}個（上限各${MAX_PER_PLAYER}個）`,
+    `炎上回数：合計 ${fires.length}回（フェーズ1：${p1Fires}回 / フェーズ2：${p2Fires}回）`,
+    '',
+    '--- 炎上ログ ---',
+    ...(fires.length ? fires.map(f => {
+      const s = Math.floor(f.t/1000);
+      return `[${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}] P${f.phase} by ${f.by} at (${f.x+1},${f.y+1})`;
+    }) : ['なし']),
+    '',
+    '--- チャットログ ---',
+    ...(chats.length ? chats.map(c => {
+      const s = Math.floor((c.t||0)/1000);
+      const ts = `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
+      return c.system ? `[${ts}] [SYS] ${c.text}` : `[${ts}] P${c.from}: ${c.text}`;
+    }) : ['なし'])
+  ];
+
+  $('resultTitle').textContent = success ? '建築クリア！' : '時間切れ';
+  $('resultText').textContent = lines.join('\n');
+  $('result').hidden = false;
+}
+
+async function copyText(text){
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch(_){
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  }
+}
+
+$('copyBtn').addEventListener('click', async () => {
+  const ok = await copyText($('resultText').textContent);
+  $('copyBtn').textContent = ok ? 'コピーしました ✓' : 'コピーできませんでした';
+  setTimeout(() => { $('copyBtn').textContent = '結果をコピー'; }, 2000);
+});
+})();
+</script>
+</body>
+</html>
